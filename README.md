@@ -31,7 +31,25 @@ python -m philgeps dashboard --open   # build a static data/dashboard.html and o
 python -m philgeps serve --open       # dashboard with a live "Scrape now" button
 ```
 
-`export` (and `scrape --export`) also rebuilds `data/exports/dashboard.html`.
+`export` (and `scrape --export`) also rebuilds `data/exports/dashboard.html`
+and the shareable dataset below.
+
+## Shared dataset (in git)
+
+[`dataset/notices.json`](dataset/notices.json) is the copy of the data that
+lives in this public repo: one JSON array, one object per listing, newest
+first, with the same fields as the database. Personal contact details are
+removed by [`philgeps/privacy.py`](philgeps/privacy.py):
+
+- `contact_person` is dropped.
+- Emails and phone numbers (mobile, landline, and anything after a
+  "Tel."/"Phone"/"Fax" label) in `description` become `[email removed]` /
+  `[phone removed]`.
+
+Officials' names can still appear inside `description`, as published on
+PhilGEPS. The full data, contacts included, stays in `data/`, which is not
+tracked. To refresh it, run `python -m philgeps export`, then commit
+`dataset/notices.json`.
 
 ## Dashboard
 

@@ -35,6 +35,9 @@ def _cmd_scrape(a):
         _cmd_export(a)
 
 
+PUBLIC_DATASET = Path("dataset/notices.json")  # tracked in git; see privacy.py
+
+
 def _cmd_export(a):
     store = Store(a.db)
     out = Path(a.out)
@@ -45,6 +48,11 @@ def _cmd_export(a):
           % (n, out))
     for k, v in per.items():
         print("  %5d  %s" % (v, k))
+    # Shareable copy for the (public) git repo: no contact_person, and emails and
+    # phone numbers scrubbed from the description text.
+    from .privacy import public_rows
+    store.export_json(PUBLIC_DATASET, public_rows(store.all_rows()))
+    print("Public dataset (contact details removed): %s" % PUBLIC_DATASET)
     from . import dashboard
     dashboard.build(a.db, str(out.parent / "dashboard.html"))
     print("Dashboard: %s" % (out.parent / "dashboard.html"))
