@@ -3,3 +3,8 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+
+# Databricks bundle config: local only (the repo is public; the workspace is the company's)
+databricks.yml
+.databricks/
+.vscode/

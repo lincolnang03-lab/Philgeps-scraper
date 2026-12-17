@@ -211,10 +211,126 @@ def sector_from_keywords(text: str) -> Optional[str]:
     return None
 
 
+# --------------------------------------------------------------------------
+# UNSPSC product codes (Modernized PhilGEPS line items) -> sector
+# --------------------------------------------------------------------------
+# The new PhilGEPS tags every line item with an 8-digit UNSPSC code, and its
+# "Business Category" is the UNSPSC family name ("Fuels", "Computer Equipment
+# and Accessories"), not one of the old site categories above. The first two
+# digits (the segment) say what kind of thing is bought; a few families
+# (first four digits) are more specific than their segment.
+UNSPSC_FAMILY_SECTOR: Dict[str, str] = {
+    "4012": "Power, Water & Utilities",              # pipes, fittings (water)
+    "4014": "Power, Water & Utilities",              # fluid and gas distribution
+    "4010": "Furniture, Fixtures & Appliances",      # heating, ventilation, air conditioning
+    "4615": "Security, Defense & Safety",            # law enforcement
+    "7211": "Construction & Infrastructure",
+    "7215": "Facilities & Maintenance Services",      # specialised trade services, repairs
+    "8010": "Professional & Consulting Services",
+    "8014": "Media, Printing & Events",               # marketing, PR
+    "8111": "IT & Telecommunications",                # computer services
+    "8116": "IT & Telecommunications",                # IT service delivery
+    "8210": "Media, Printing & Events",               # advertising
+    "8212": "Media, Printing & Events",               # reproduction, printing
+    "8310": "Power, Water & Utilities",               # utilities
+    "8311": "IT & Telecommunications",                # telecom media services
+    "9010": "Food & Catering",                        # restaurants and catering
+    "9011": "Media, Printing & Events",               # hotels, lodging, meeting facilities
+    "9012": "Logistics & Transport Services",         # travel
+    "9013": "Media, Printing & Events",               # performing arts
+    "9014": "Education, Sports & Culture",            # commercial sports
+    "9015": "Media, Printing & Events",               # entertainment services
+}
+UNSPSC_SEGMENT_SECTOR: Dict[str, str] = {
+    "10": "Agriculture & Fisheries",            # live plants and animals
+    "11": "General Merchandise & Other",        # minerals, textiles, raw materials
+    "12": "Industrial & Scientific Equipment",  # chemicals, gases
+    "13": "General Merchandise & Other",        # resins, rubber, film
+    "14": "Office Supplies & Equipment",        # paper
+    "15": "Vehicles, Fuel & Transport Equipment",  # fuels, lubricants
+    "20": "Industrial & Scientific Equipment",  # mining and drilling machinery
+    "21": "Agriculture & Fisheries",            # farm, fishing, forestry machinery
+    "22": "Construction & Infrastructure",      # construction machinery
+    "23": "Industrial & Scientific Equipment",  # manufacturing machinery
+    "24": "Industrial & Scientific Equipment",  # material handling, storage
+    "25": "Vehicles, Fuel & Transport Equipment",  # vehicles and parts
+    "26": "Power, Water & Utilities",           # power generation and distribution
+    "27": "Construction & Infrastructure",      # tools, general machinery
+    "30": "Construction & Infrastructure",      # building components and materials
+    "31": "Construction & Infrastructure",      # manufacturing components, hardware
+    "32": "IT & Telecommunications",            # electronic components
+    "39": "Power, Water & Utilities",           # electrical systems, lighting
+    "40": "Power, Water & Utilities",           # distribution and conditioning systems
+    "41": "Industrial & Scientific Equipment",  # laboratory and measuring equipment
+    "42": "Health & Medical",                   # medical equipment and supplies
+    "43": "IT & Telecommunications",            # IT, broadcasting, telecom
+    "44": "Office Supplies & Equipment",
+    "45": "Media, Printing & Events",           # printing, photo, audio-visual equipment
+    "46": "Security, Defense & Safety",
+    "47": "Facilities & Maintenance Services",  # cleaning equipment and supplies
+    "48": "Furniture, Fixtures & Appliances",   # service industry machinery
+    "49": "Education, Sports & Culture",        # sports and recreation equipment
+    "50": "Food & Catering",
+    "51": "Health & Medical",                   # drugs and pharmaceuticals
+    "52": "Furniture, Fixtures & Appliances",   # domestic appliances, consumer electronics
+    "53": "Clothing, Textiles & Personal Care",
+    "54": "Clothing, Textiles & Personal Care", # timepieces, jewelry
+    "55": "Media, Printing & Events",           # published products
+    "56": "Furniture, Fixtures & Appliances",
+    "60": "Education, Sports & Culture",        # educational supplies, toys, instruments
+    "64": "General Merchandise & Other",        # financial instruments
+    "70": "Agriculture & Fisheries",            # farming, fishing, forestry services
+    "71": "Industrial & Scientific Equipment",  # mining, oil and gas services
+    "72": "Construction & Infrastructure",      # building and facility construction/maintenance
+    "73": "Industrial & Scientific Equipment",  # industrial production services
+    "76": "Facilities & Maintenance Services",  # industrial cleaning, waste
+    "77": "Facilities & Maintenance Services",  # environmental services
+    "78": "Logistics & Transport Services",
+    "80": "Professional & Consulting Services", # management and admin services
+    "81": "Professional & Consulting Services", # engineering and research services
+    "82": "Media, Printing & Events",           # editorial, design, graphic arts
+    "83": "Power, Water & Utilities",           # public utilities
+    "84": "Professional & Consulting Services", # financial and insurance services
+    "85": "Health & Medical",                   # healthcare services
+    "86": "Education, Sports & Culture",        # education and training services
+    "90": "Media, Printing & Events",           # travel, food, lodging, entertainment
+    "91": "General Merchandise & Other",        # personal and domestic services
+    "92": "Security, Defense & Safety",         # defense, public order, security services
+    "93": "Professional & Consulting Services", # civic affairs services
+    "94": "General Merchandise & Other",        # organisations and clubs
+    "95": "Construction & Infrastructure",      # land, buildings, structures, roads
+}
+
+
+def sector_for_unspsc(code: Optional[str]) -> Optional[str]:
+    code = re.sub(r"\D", "", code or "")
+    if len(code) < 2:
+        return None
+    return UNSPSC_FAMILY_SECTOR.get(code[:4]) or UNSPSC_SEGMENT_SECTOR.get(code[:2])
+
+
+def sector_from_line_items(items: Optional[List[Dict]]) -> Optional[str]:
+    """Sector of the line items, weighted by each item's estimated budget when the
+    page gives one (multi-lot notices), otherwise one vote per item."""
+    votes: Dict[str, float] = {}
+    for it in items or []:
+        sector = sector_for_unspsc(it.get("unspsc"))
+        if sector:
+            weight = it.get("abc") if isinstance(it.get("abc"), (int, float)) and it["abc"] > 0 else 1.0
+            votes[sector] = votes.get(sector, 0.0) + weight
+    return max(votes, key=votes.get) if votes else None
+
+
 def categorize(site_category: Optional[str], title: str = "",
-               description: str = "") -> Tuple[str, str]:
+               description: str = "", line_items: Optional[List[Dict]] = None) -> Tuple[str, str]:
     """Return (sector, source) where source is one of
-    'site_category', 'title_keywords', 'uncategorized'."""
+    'site_category', 'unspsc', 'title_keywords', 'uncategorized'.
+
+    Old-site notices have a site category; new-site notices have UNSPSC codes on
+    their line items, which beat title keywords."""
+    unspsc = sector_from_line_items(line_items)
+    if unspsc:
+        return unspsc, "unspsc"
     mapped = sector_for_site_category(site_category)
     vague = (not site_category) or site_category.strip() in AMBIGUOUS_SITE_CATEGORIES
     if mapped and not vague:
@@ -249,15 +365,15 @@ REGIONS: Dict[str, List[str]] = {
                                       "Samar", "Southern Leyte"],
     "Region IX - Zamboanga Peninsula": ["Zamboanga Del Norte", "Zamboanga Del Sur",
                                         "Zamboanga Sibugay"],
-    "Region X - Northern Mindanao": ["Bukidnon", "Camiguin", "Lanao Del Norte",
+    "Region X - Northern Mindanao": ["Bukidnon", "Camiguin", "Lanao Del Norte", "Cagayan de Oro",
                                      "Misamis Occidental", "Misamis Oriental"],
-    "Region XI - Davao": ["Davao de Oro (Compos. Valley)", "Davao Del Norte", "Davao Del Sur",
+    "Region XI - Davao": ["Davao de Oro (Compos. Valley)", "Davao de Oro", "Davao Del Norte", "Davao Del Sur",
                           "Davao Occidental", "Davao Oriental"],
-    "Region XII - SOCCSKSARGEN": ["Cotabato", "Sarangani", "South Cotabato", "Sultan Kudarat"],
-    "Caraga": ["Agusan Del Norte", "Agusan Del Sur", "Dinagat Islands", "Surigao Del Norte",
+    "Region XII - SOCCSKSARGEN": ["Cotabato", "North Cotabato", "Sarangani", "South Cotabato", "Sultan Kudarat"],
+    "Caraga": ["Agusan Del Norte", "Agusan Del Sur", "Butuan", "Dinagat Islands", "Surigao Del Norte",
                "Surigao Del Sur"],
-    "BARMM": ["Basilan", "Lanao Del Sur", "Maguindanao", "Maguindanao del Sur", "Sulu",
-              "Tawi-Tawi"],
+    "BARMM": ["Basilan", "Lanao Del Sur", "Maguindanao", "Maguindanao del Norte",
+              "Maguindanao del Sur", "Sulu", "Tawi-Tawi"],
     "Nationwide / Other": ["Philippines", "(Independent City)", "Special Geographic Area",
                            "sample province"],
 }

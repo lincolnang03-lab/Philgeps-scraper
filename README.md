@@ -8,6 +8,13 @@ with Playwright. It then sorts every notice into a sector with plain rules
 > PhilGEPS publishes procurement notices (Invitations to Bid, Requests for
 > Quotation, Requests for Expression of Interest), not laws.
 
+> **The old site is being retired.** PhilGEPS 1.5 (notices.philgeps.gov.ph,
+> scraped by the Playwright scraper below) stopped accepting new notices on
+> 1 November 2026. Agencies now post on the **Modernized PhilGEPS**
+> (philgeps.gov.ph). The Databricks job ([below](#databricks-daily-job))
+> scrapes the new site; the local Playwright scraper and dashboard still read
+> the old one.
+
 ## Setup
 
 ```bash
@@ -48,8 +55,69 @@ removed by [`philgeps/privacy.py`](philgeps/privacy.py):
 
 Officials' names can still appear inside `description`, as published on
 PhilGEPS. The full data, contacts included, stays in `data/`, which is not
-tracked. To refresh it, run `python -m philgeps export`, then commit
+tracked.
+
+Each row also has `description_clean`, built by
+[`philgeps/clean.py`](philgeps/clean.py): the description without the standard
+bidding-template sentences ("Late bids shall not be accepted", eligibility and
+bid-security boilerplate), cut to at most 6,000 characters. A sentence counts as
+template when most of its wording appears in notices from at least 5 different
+agencies. This halves the typical description (about 3,550 to 1,730 characters)
+and shrinks the few 200,000-character ones that contain whole bidding documents. To refresh it, run `python -m philgeps export`, then commit
 `dataset/notices.json`.
+
+## Databricks daily job
+
+Scrapes the Modernized PhilGEPS public Bulletin Board and keeps a history
+table in Unity Catalog. Three notebooks run in order as one job:
+
+| Notebook | Does |
+|---|---|
+| [`01_scrape.py`](databricks/01_scrape.py) | Fetches new notices and re-checks still-open ones ([`philgeps/mphilgeps.py`](philgeps/mphilgeps.py)); saves the raw result as a JSON file in a volume |
+| [`02_clean.py`](databricks/02_clean.py) | Turns that file into table rows ([`philgeps/pipeline.py`](philgeps/pipeline.py)): dates and numbers, sector/region/budget bracket, contact details removed, template text stripped |
+| [`03_write.py`](databricks/03_write.py) | Appends to the table, keeping history ([`philgeps/delta_writer.py`](philgeps/delta_writer.py)) |
+
+**How the table keeps history.** Nothing is ever overwritten:
+
+- A notice not in the table yet is added as `version` 1.
+- A notice whose content changed since its latest stored version is added
+  again as the next version; earlier rows stay as they were.
+- A notice that didn't change is skipped. "Changed" means any of the notice's
+  own fields (status, dates, budget, description, items, supplements, ...);
+  the download counter and the site's "Date Last updated" alone don't count,
+  because PhilGEPS bumps them without visible changes. See `HASH_EXCLUDE` in
+  `pipeline.py`.
+
+**Keys and dates.** `notice_id` (`mphilgeps-207863`) is the same notice across
+time; (`notice_id`, `version`) is the primary key. Each row has
+`published_at`, `last_updated_at` and `closing_at` as shown on the site
+(Philippine time), `scraped_at` (when the page was fetched) and `loaded_at`
+(when the row was written), both UTC. The `<table>_latest` view has only the
+newest version of each notice. The 2,020 notices scraped from the old site
+are in the same table with `source = 'philgeps_1.5'`.
+
+**Which notices each run fetches.** Notice numbers on the new site count up,
+so a run fetches every number above the highest one stored (and retries recent
+numbers that weren't published yet), then re-fetches open notices that weren't
+checked in the last 20 hours to catch updates. Limits are notebook widgets
+(`max_new`, `max_refresh`, ...).
+
+**Running it.** The notebooks take `catalog`, `schema`, `volume` and `table`
+as widgets/job parameters. The job itself is defined in a local
+`databricks.yml` (Databricks Asset Bundle, not committed because it names the
+workspace): `databricks bundle deploy`, then run or schedule the job.
+[`databricks/test_write_versions.py`](databricks/test_write_versions.py)
+checks the history rules against a throwaway table.
+
+## Vector Search index (Databricks)
+
+[`databricks/vector_index.py`](databricks/vector_index.py) is a Databricks
+notebook. It reads `notices.json` from a Unity Catalog volume and builds a
+Vector Search index with one row per notice, keyed by `ref_id`. The only
+embedded text is the cleaned description (`description_clean`), with the
+name, value (approved budget) and closing date placed in front. Every other field is metadata you can filter
+on. Set the catalog, schema and volume in the notebook's widgets, then run all
+cells.
 
 ## Dashboard
 
