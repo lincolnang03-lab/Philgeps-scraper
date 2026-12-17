@@ -49,9 +49,11 @@ def _cmd_export(a):
     for k, v in per.items():
         print("  %5d  %s" % (v, k))
     # Shareable copy for the (public) git repo: no contact_person, and emails and
-    # phone numbers scrubbed from the description text.
+    # phone numbers scrubbed from the description text. Also gets description_clean,
+    # the description without the standard bidding-template text (see clean.py).
+    from .clean import clean_descriptions
     from .privacy import public_rows
-    store.export_json(PUBLIC_DATASET, public_rows(store.all_rows()))
+    store.export_json(PUBLIC_DATASET, clean_descriptions(public_rows(store.all_rows())))
     print("Public dataset (contact details removed): %s" % PUBLIC_DATASET)
     from . import dashboard
     dashboard.build(a.db, str(out.parent / "dashboard.html"))

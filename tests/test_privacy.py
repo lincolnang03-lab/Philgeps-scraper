@@ -26,6 +26,21 @@ class TestScrub(unittest.TestCase):
              "on 11/23/2026. IB No. 2026-CS-001, PR No. 26-94, 150 days, Section 70 of RA No. 12009.")
         self.assertEqual(scrub_text(t), t)
 
+    def test_reference_numbers_kept(self):
+        t = ("ITB No. 2026-270R. BID NO.: B20265597 P.R. NO.: 2026096043. PR # TF-26-10-107(O). "
+             "Project Reference No. : GO-26-10-142. P.R NOS. 2945-2026. SN 01-2027. "
+             "Bids due November 23, 2026 (Monday). LBP-ICTBAC-ITB-GS-20260930-01.")
+        self.assertEqual(scrub_text(t), t)
+
+    def test_unlabelled_and_listed_phones_removed(self):
+        t = ("Quezon City Trunk line: 8588-9900 Loc 1332. Binalonan, Pangasinan 633-9438 x@y.ph. "
+             "Tel. [phone removed] or 8-551-2200 local 4792. Telephones: 0270019166. "
+             "Tel. Nos. (036) 621-0700 or (036) 6210-737 / 4376070. Gamay +639 565944201.")
+        s = scrub_text(t)
+        for leak in ("8588-9900", "633-9438", "8-551-2200", "0270019166", "6210-737", "4376070",
+                     "565944201"):
+            self.assertNotIn(leak, s)
+
     def test_public_rows_drops_contact_person(self):
         rows = public_rows([{"ref_id": "1", "contact_person": "Juan 0917 123 4567",
                              "description": "email me at a@b.co"}])
